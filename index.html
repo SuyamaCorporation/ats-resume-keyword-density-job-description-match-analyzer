@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ATS キーワードマッチ率 アナライザー</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body class="bg-gray-900 text-white min-h-screen">
+<div class="max-w-5xl mx-auto px-4 py-6">
+  <h1 class="text-3xl font-bold text-violet-400 mb-1">🎯 ATS キーワードマッチ率 アナライザー</h1>
+  <p class="text-gray-400 mb-6 text-sm">求人票 × 職務経歴書のキーワード一致率を即時分析（コピペで使用可能）</p>
+
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-5 mb-5">
+    <!-- Job Description -->
+    <div role="region" aria-label="求人票テキスト">
+      <label class="block text-sm font-semibold text-violet-300 mb-2" for="jd-text">
+        📋 求人票テキスト
+      </label>
+      <textarea id="jd-text" rows="12"
+        placeholder="求人票のテキストをここにペーストしてください。&#10;&#10;例：&#10;・TypeScript / React経験3年以上&#10;・Node.js / Express によるバックエンド開発&#10;・AWS（EC2, S3, Lambda）の実務経験&#10;・アジャイル開発手法の実践経験..."
+        class="w-full bg-gray-800 rounded-xl px-4 py-3 text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-violet-400 resize-y"
+        oninput="analyze()"></textarea>
+      <div class="text-xs text-gray-500 mt-1 text-right" id="jd-count">0 文字</div>
+    </div>
+
+    <!-- Resume -->
+    <div role="region" aria-label="職務経歴書テキスト">
+      <label class="block text-sm font-semibold text-green-300 mb-2" for="resume-text">
+        📄 職務経歴書テキスト
+      </label>
+      <textarea id="resume-text" rows="12"
+        placeholder="職務経歴書のテキストをここにペーストしてください。&#10;&#10;例：&#10;・TypeScript, React を使用したSPA開発（2年）&#10;・Python, FastAPI によるREST API構築&#10;・AWSを用いたクラウドインフラ構築..."
+        class="w-full bg-gray-800 rounded-xl px-4 py-3 text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-green-400 resize-y"
+        oninput="analyze()"></textarea>
+      <div class="text-xs text-gray-500 mt-1 text-right" id="resume-count">0 文字</div>
+    </div>
+  </div>
+
+  <!-- Analyze Button -->
+  <div class="flex gap-3 mb-6">
+    <button onclick="analyze()"
+      class="bg-violet-600 hover:bg-violet-500 text-white font-bold px-6 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-300 transition">
+      🔍 分析する
+    </button>
+    <button onclick="clearAll()"
+      class="bg-gray-700 hover:bg-gray-600 text-white px-4 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-gray-400 transition">
+      クリア
+    </button>
+    <button onclick="loadDemo()"
+      class="bg-indigo-700 hover:bg-indigo-600 text-white px-4 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-300 transition text-sm">
+      📌 デモデータを読込
+    </button>
+  </div>
+
+  <!-- Results -->
+  <div id="results-section" class="hidden">
+    <!-- Score Card -->
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6" role="region" aria-label="スコアサマリー">
+      <div class="bg-violet-900 rounded-xl p-4 text-center">
+        <div class="text-4xl font-bold text-violet-200" id="match-score">0%</div>
+        <div class="text-sm text-violet-400 mt-1">マッチ率</div>
+      </div>
+      <div class="bg-gray-800 rounded-xl p-4 text-center">
+        <div class="text-3xl font-bold text-green-400" id="matched-count">0</div>
+        <div class="text-sm text-gray-400 mt-1">一致キーワード</div>
+      </div>
+      <div class="bg-gray-800 rounded-xl p-4 text-center">
+        <div class="text-3xl font-bold text-red-400" id="missing-count">0</div>
+        <div class="text-sm text-gray-400 mt-1">不足キーワード</div>
+      </div>
+      <div class="bg-gray-800 rounded-xl p-4 text-center">
+        <div class="text-3xl font-bold text-blue-400" id="jd-unique-count">0</div>
+        <div class="text-sm text-gray-400 mt-1">求人票ユニーク語</div>
+      </div>
+    </div>
+
+    <!-- ATS Score Gauge -->
+    <div class="bg-gray-800 rounded-xl p-5 mb-6" role="region" aria-label="ATS通過可能性評価">
+      <h2 class="text-lg font-semibold text-violet-300 mb-3">ATS 通過可能性評価</h2>
+      <div class="relative h-6 bg-gray-700 rounded-full overflow-hidden mb-2">
+        <div id="score-bar" class="h-full rounded-full transition-all duration-700" style="width:0%"></div>
+        <div class="absolute inset-0 flex items-center justify-center text-sm font-bold" id="score-label">-</div>
+      </div>
+      <div class="flex justify-between text-xs text-gray-500 mb-3">
+        <span>0%</span><span>30%</span><span>50%</span><span>70%</span><span>100%</span>
+      </div>
+      <div id="ats-advice" class="text-sm text-gray-300 bg-gray-700 rounded-lg p-3"></div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+      <!-- Missing Keywords -->
+      <div class="bg-gray-800 rounded-xl p-5" role="region" aria-label="不足キーワード上位10件">
+        <h2 class="text-lg font-semibold text-red-300 mb-3">🚨 不足キーワード TOP10（求人票に多く出現・経歴書になし）</h2>
+        <div id="missing-keywords" class="text-sm"></div>
+      </div>
+
+      <!-- Matched Keywords -->
+      <div class="bg-gray-800 rounded-xl p-5" role="region" aria-label="一致キーワード上位10件">
+        <h2 class="text-lg font-semibold text-green-300 mb-3">✅ 一致キーワード TOP10</h2>
+        <div id="matched-keywords" class="text-sm"></div>
+      </div>
+    </div>
+
+    <!-- Word frequency chart -->
+    <div class="bg-gray-800 rounded-xl p-5" role="region" aria-label="求人票キーワード頻度グラフ">
+      <h2 class="text-lg font-semibold text-violet-300 mb-4">求人票キーワード 頻度グラフ（上位20語）</h2>
+      <canvas id="freq-chart" aria-label="キーワード頻度" role="img"></canvas>
+    </div>
+  </div>
+
+  <div id="empty-state" class="text-center py-12 text-gray-500">
+    <div class="text-6xl mb-4">🔍</div>
+    <p>求人票と職務経歴書を入力して「分析する」ボタンを押してください</p>
+  </div>
+</div>
+
+<script>
+function escapeHtml(str) {
+  if (!str) return '';
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;');
+}
+
+// Japanese stop words
+const STOP_WORDS = new Set([
+  'の','に','は','を','た','が','で','て','と','し','れ','さ','ある','いる','も','する','から','な','こと','として',
+  'い','や','れる','など','なる','へ','か','だ','これ','とき','では','ない','その','よう','に','あり','まで',
+  'られ','なり','ば','あります','ます','です','でも','ので','でき','べき','ため','より','以上','以下','また',
+  'おり','なく','あ','い','う','え','お','一','二','三','四','五','六','七','八','九','〇','年','月','日',
+  'and','the','to','of','in','a','an','for','with','on','at','by','from','or','as','is','are','was','were',
+  'が','も','は','ご','お','させ','いただき','させていただき','弊社','当社',
+]);
+
+function tokenize(text) {
+  if (!text) return {};
+  // Split on whitespace, punctuation, Japanese brackets, etc.
+  const words = text
+    .toLowerCase()
+    .replace(/[。、・「」『』【】〔〕（）().,!?；：；\/\\\-—_|@#\$%^&*+=<>{}\[\]~`'"]/g, ' ')
+    .split(/\s+/)
+    .filter(w => w.length >= 2 && !STOP_WORDS.has(w) && !/^\d+$/.test(w));
+
+  const freq = {};
+  words.forEach(w => { freq[w] = (freq[w] || 0) + 1; });
+  return freq;
+}
+
+let freqChart = null;
+
+function analyze() {
+  const jd = document.getElementById('jd-text').value;
+  const resume = document.getElementById('resume-text').value;
+
+  document.getElementById('jd-count').textContent = jd.length + ' 文字';
+  document.getElementById('resume-count').textContent = resume.length + ' 文字';
+
+  if (!jd.trim() || !resume.trim()) {
+    document.getElementById('results-section').classList.add('hidden');
+    document.getElementById('empty-state').classList.remove('hidden');
+    return;
+  }
+
+  document.getElementById('results-section').classList.remove('hidden');
+  document.getElementById('empty-state').classList.add('hidden');
+
+  const jdFreq = tokenize(jd);
+  const resumeFreq = tokenize(resume);
+
+  // All JD keywords sorted by frequency
+  const jdSorted = Object.entries(jdFreq).sort((a, b) => b[1] - a[1]);
+
+  // Keywords in JD but not in resume
+  const missing = jdSorted.filter(([w]) => !resumeFreq[w]);
+  // Keywords in both
+  const matched = jdSorted.filter(([w]) => resumeFreq[w]);
+
+  const matchRate = jdSorted.length > 0 ? Math.round((matched.length / jdSorted.length) * 100) : 0;
+
+  // Update stats
+  document.getElementById('match-score').textContent = matchRate + '%';
+  document.getElementById('matched-count').textContent = matched.length;
+  document.getElementById('missing-count').textContent = missing.length;
+  document.getElementById('jd-unique-count').textContent = jdSorted.length;
+
+  // Score bar
+  const bar = document.getElementById('score-bar');
+  bar.style.width = matchRate + '%';
+  if (matchRate >= 70) {
+    bar.className = 'h-full rounded-full transition-all duration-700 bg-green-500';
+  } else if (matchRate >= 50) {
+    bar.className = 'h-full rounded-full transition-all duration-700 bg-yellow-500';
+  } else if (matchRate >= 30) {
+    bar.className = 'h-full rounded-full transition-all duration-700 bg-orange-500';
+  } else {
+    bar.className = 'h-full rounded-full transition-all duration-700 bg-red-500';
+  }
+  document.getElementById('score-label').textContent = matchRate + '%';
+
+  // ATS Advice
+  let advice = '';
+  if (matchRate >= 70) {
+    advice = '✅ 優秀: ATS通過率が高い状態です。不足キーワードを確認し、追加できるものがあれば経歴書に自然な形で盛り込みましょう。';
+  } else if (matchRate >= 50) {
+    advice = '🟡 中程度: ATS通過の可能性があります。上位不足キーワードを経歴書に追加することで通過率が上がります。特に求人票で頻出する技術キーワードを優先してください。';
+  } else if (matchRate >= 30) {
+    advice = '🟠 要改善: ATS通過率が低い状態です。不足キーワード（特にTOP5）を経歴書に追加することが急務です。職種名・スキル名の表現が求人票と異なる場合は統一を検討してください。';
+  } else {
+    advice = '🔴 低: 求人票との親和性が低い可能性があります。職種・業界が大きく異なるか、キーワード表現が統一されていない可能性があります。不足TOP10を中心に経歴書を見直してください。';
+  }
+  document.getElementById('ats-advice').textContent = advice;
+
+  // Missing keywords list
+  const missingEl = document.getElementById('missing-keywords');
+  if (missing.length === 0) {
+    missingEl.innerHTML = '<p class="text-green-400">不足キーワードはありません！</p>';
+  } else {
+    const top10 = missing.slice(0, 10);
+    const maxFreq = top10[0]?.[1] || 1;
+    missingEl.innerHTML = top10.map(([w, f]) => ` // xss-ok: 数値のみ(f は頻度カウント整数)
+      <div class="flex items-center gap-2 mb-2">
+        <span class="text-red-300 font-mono font-bold bg-red-900 rounded px-2 py-0.5 text-xs min-w-16 text-center">${escapeHtml(w)}</span>
+        <div class="flex-1 bg-gray-700 rounded-full h-3">
+          <div class="h-3 rounded-full bg-red-500" style="width:${Math.round((f/maxFreq)*100)}%"></div>
+        </div>
+        <span class="text-xs text-gray-400 w-10 text-right">${f}回</span>
+      </div>`).join('');
+  }
+
+  // Matched keywords list
+  const matchedEl = document.getElementById('matched-keywords');
+  if (matched.length === 0) {
+    matchedEl.innerHTML = '<p class="text-gray-400">一致するキーワードがありません。</p>';
+  } else {
+    const top10 = matched.slice(0, 10);
+    const maxFreq = top10[0]?.[1] || 1;
+    matchedEl.innerHTML = top10.map(([w, f]) => ` // xss-ok: 数値のみ(f は頻度カウント整数)
+      <div class="flex items-center gap-2 mb-2">
+        <span class="text-green-300 font-mono font-bold bg-green-900 rounded px-2 py-0.5 text-xs min-w-16 text-center">${escapeHtml(w)}</span>
+        <div class="flex-1 bg-gray-700 rounded-full h-3">
+          <div class="h-3 rounded-full bg-green-500" style="width:${Math.round((f/maxFreq)*100)}%"></div>
+        </div>
+        <span class="text-xs text-gray-400 w-10 text-right">${f}回</span>
+      </div>`).join('');
+  }
+
+  // Frequency bar chart (top 20 JD keywords, colored by match)
+  const top20 = jdSorted.slice(0, 20);
+  const chartLabels = top20.map(([w]) => w);
+  const chartData = top20.map(([, f]) => f);
+  const chartColors = top20.map(([w]) => resumeFreq[w] ? 'rgba(74,222,128,0.8)' : 'rgba(248,113,113,0.8)');
+
+  const ctx = document.getElementById('freq-chart').getContext('2d');
+  if (freqChart) freqChart.destroy();
+  freqChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: chartLabels,
+      datasets: [{
+        label: 'JD出現回数',
+        data: chartData,
+        backgroundColor: chartColors,
+        borderColor: chartColors.map(c => c.replace('0.8','1')),
+        borderWidth: 1
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: c => {
+              const w = chartLabels[c.dataIndex];
+              const inResume = resumeFreq[w] ? '✅ 経歴書あり' : '❌ 経歴書なし';
+              return [`JD: ${c.parsed.y}回`, inResume];
+            }
+          }
+        }
+      },
+      scales: {
+        x: { ticks: { color: '#9ca3af', font: { size: 10 } }, grid: { color: '#374151' } },
+        y: { ticks: { color: '#9ca3af' }, grid: { color: '#374151' } }
+      }
+    }
+  });
+}
+
+function clearAll() {
+  document.getElementById('jd-text').value = '';
+  document.getElementById('resume-text').value = '';
+  document.getElementById('jd-count').textContent = '0 文字';
+  document.getElementById('resume-count').textContent = '0 文字';
+  document.getElementById('results-section').classList.add('hidden');
+  document.getElementById('empty-state').classList.remove('hidden');
+}
+
+function loadDemo() {
+  document.getElementById('jd-text').value = `【求人職種】バックエンドエンジニア（Python/TypeScript）
+
+【必須スキル】
+・Python または TypeScript での開発経験3年以上
+・REST API 設計・実装経験
+・PostgreSQL / MySQL などのリレーショナルデータベース設計
+・Git を使ったチーム開発経験
+・AWS（EC2, S3, RDS, Lambda）の実務経験
+・Docker / Kubernetes を使ったコンテナ環境の構築・運用
+
+【歓迎スキル】
+・FastAPI / Django / Flask の使用経験
+・マイクロサービスアーキテクチャの設計・構築
+・CI/CD パイプライン構築（GitHub Actions, CircleCI）
+・アジャイル・スクラム開発手法の実践経験
+・パフォーマンスチューニング・負荷テストの経験
+
+【仕事内容】
+SaaS プロダクトのバックエンド開発をご担当いただきます。
+PostgreSQL を使ったデータモデル設計から、TypeScript による API 実装、
+AWS 上へのデプロイまで一貫して携わっていただきます。
+スクラムチームで週1回のスプリントレビューを実施しています。`;
+
+  document.getElementById('resume-text').value = `【職務経歴書】山田 太郎
+
+■ 2022年〜現在: 株式会社XYZ
+役職: バックエンドエンジニア
+・Python（FastAPI）を使用したREST API開発（2年）
+・PostgreSQL を利用したデータベース設計・チューニング
+・Docker を用いた開発環境構築
+・GitHub Actions による CI/CD パイプライン整備
+・チーム5名でのアジャイル開発（スクラム）
+
+■ 2019年〜2022年: 株式会社ABC
+役職: Webエンジニア
+・PHP / Laravel によるWebアプリケーション開発
+・MySQL を使ったデータベース設計
+・Git を使ったバージョン管理・コードレビュー
+・AWS（EC2, S3）を用いたサーバー構築
+
+■ スキルセット
+言語: Python, PHP, JavaScript, SQL
+フレームワーク: FastAPI, Flask, Laravel
+データベース: PostgreSQL, MySQL
+インフラ: AWS（EC2, S3, RDS）, Docker
+ツール: Git, GitHub, Slack`;
+
+  analyze();
+}
+</script>
+</body>
+</html>
